@@ -221,6 +221,17 @@ CREATE TABLE dbo.FraudAlerts (
     AlertStatus         VARCHAR(15)       NOT NULL CONSTRAINT DF_FraudAlerts_Status DEFAULT ('Open')
         CONSTRAINT CK_FraudAlerts_Status CHECK (AlertStatus IN ('Open', 'Confirmed', 'FalsePositive')),
     CreatedAt           DATETIME2(0)      NOT NULL CONSTRAINT DF_FraudAlerts_CreatedAt DEFAULT (SYSDATETIME()),
-    CONSTRAINT UQ_FraudAlerts_Txn_Rule UNIQUE (TransactionId, RuleCode)
+
+    -- Analyst review. A decision is final, so the decision itself is the audit record.
+    ReviewNote          NVARCHAR(500)     NULL,
+    ReviewedBy          NVARCHAR(100)     NULL,
+    ReviewedAt          DATETIME2(0)      NULL,
+
+    CONSTRAINT UQ_FraudAlerts_Txn_Rule UNIQUE (TransactionId, RuleCode),
+    -- A Confirmed / FalsePositive decision must say who decided, when and why.
+    CONSTRAINT CK_FraudAlerts_ReviewedHasAudit CHECK (
+        AlertStatus = 'Open'
+        OR (ReviewedBy IS NOT NULL AND ReviewedAt IS NOT NULL AND ReviewNote IS NOT NULL)
+    )
 );
 GO

@@ -16,13 +16,15 @@ public class PayFlowContext : DbContext
     public DbSet<ReconciliationAudit> ReconciliationAudits => Set<ReconciliationAudit>();
     public DbSet<TransactionRow> Transactions => Set<TransactionRow>();
     public DbSet<BankSettlementRow> BankSettlements => Set<BankSettlementRow>();
+    public DbSet<MerchantRow> Merchants => Set<MerchantRow>();
+    public DbSet<FraudAlert> FraudAlerts => Set<FraudAlert>();
 
     // Views (read-only)
     public DbSet<ReconExceptionRow> ReconExceptions => Set<ReconExceptionRow>();
     public DbSet<ReconStatusSummaryRow> ReconStatusSummary => Set<ReconStatusSummaryRow>();
     public DbSet<DailyReconSummaryRow> DailyReconSummary => Set<DailyReconSummaryRow>();
     public DbSet<MerchantExposureRow> MerchantExposure => Set<MerchantExposureRow>();
-    public DbSet<FraudAlertRow> FraudAlerts => Set<FraudAlertRow>();
+    public DbSet<FraudAlertRow> FraudAlertDetails => Set<FraudAlertRow>();
     public DbSet<PendingSettlementRow> PendingSettlements => Set<PendingSettlementRow>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -37,6 +39,8 @@ public class PayFlowContext : DbContext
         b.Entity<ReconciliationAudit>(e => e.ToTable("ReconciliationAudit").HasKey(x => x.AuditId));
         b.Entity<TransactionRow>(e => e.ToTable("Transactions").HasKey(x => x.TransactionId));
         b.Entity<BankSettlementRow>(e => e.ToTable("BankSettlements").HasKey(x => x.SettlementId));
+        b.Entity<MerchantRow>(e => e.ToTable("Merchants").HasKey(x => x.MerchantId));
+        b.Entity<FraudAlert>(e => e.ToTable("FraudAlerts").HasKey(x => x.AlertId));
 
         b.Entity<ReconExceptionRow>().ToView("vw_ReconExceptions");
         b.Entity<ReconStatusSummaryRow>().ToView("vw_ReconStatusSummary");

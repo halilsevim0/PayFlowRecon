@@ -48,6 +48,39 @@ public class TransactionRow
     public string City { get; set; } = "";
     public string Status { get; set; } = "";
     public int MerchantId { get; set; }
+    public string CardToken { get; set; } = "";     // only used to find the same card's other transactions; never displayed
+}
+
+public class MerchantRow
+{
+    public int MerchantId { get; set; }
+    public string MerchantCode { get; set; } = "";
+    public string MerchantName { get; set; } = "";
+}
+
+/// <summary>dbo.FraudAlerts - created by usp_RunFraudRules; the app only records the analyst's decision.</summary>
+public class FraudAlert
+{
+    public long AlertId { get; set; }
+    public long TransactionId { get; set; }
+    public string RuleCode { get; set; } = "";
+    public byte RiskScore { get; set; }
+    public string? Detail { get; set; }
+    public string AlertStatus { get; set; } = AlertStatuses.Open;
+    public DateTime CreatedAt { get; set; }
+    public string? ReviewNote { get; set; }
+    public string? ReviewedBy { get; set; }
+    public DateTime? ReviewedAt { get; set; }
+}
+
+public static class AlertStatuses
+{
+    public const string Open = "Open";
+    public const string Confirmed = "Confirmed";
+    public const string FalsePositive = "FalsePositive";
+
+    public static readonly string[] All = { Open, Confirmed, FalsePositive };
+    public static readonly string[] Decisions = { Confirmed, FalsePositive };
 }
 
 public class BankSettlementRow

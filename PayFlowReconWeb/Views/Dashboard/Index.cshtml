@@ -115,22 +115,25 @@
     @* ---------------- Fraud ---------------- *@
     <div class="col-12 col-xl-7">
         <div class="pf-panel h-100">
-            <h2 class="pf-panel-title">Fraud alerts <span class="pf-count">@Model.FraudAlerts.Count · highest risk first</span></h2>
+            <div class="d-flex justify-content-between align-items-baseline">
+                <h2 class="pf-panel-title">Fraud alerts <span class="pf-count">@Model.FraudAlerts.Count · highest risk first</span></h2>
+                <a asp-controller="Fraud" asp-action="Index" class="small">Review queue →</a>
+            </div>
             <div class="table-responsive pf-scroll">
                 <table class="table table-sm pf-table">
-                    <thead><tr><th>Score</th><th>Rule</th><th>Time</th><th>Card</th><th>Merchant</th><th class="text-end">Amount</th><th>Txn status</th><th>Why</th></tr></thead>
+                    <thead><tr><th>Score</th><th>Rule</th><th>Time</th><th>Card</th><th>Merchant</th><th class="text-end">Amount</th><th>Txn status</th><th>Review</th></tr></thead>
                     <tbody>
                     @foreach (var f in Model.FraudAlerts)
                     {
                         <tr>
                             <td><span class="@Display.ScoreClass(f.RiskScore)">@f.RiskScore</span></td>
-                            <td>@Display.RuleLabel(f.RuleCode)</td>
+                            <td><a asp-controller="Fraud" asp-action="Details" asp-route-id="@f.AlertId">@Display.RuleLabel(f.RuleCode)</a></td>
                             <td class="text-nowrap">@f.TransactionDateTime.ToString("dd MMM HH:mm")</td>
                             <td class="pf-mono">@f.MaskedCard</td>
                             <td>@f.MerchantCode</td>
                             <td class="text-end text-nowrap">@Display.Money(f.Amount, f.Currency)</td>
                             <td>@f.TransactionStatus</td>
-                            <td class="pf-muted">@f.Detail</td>
+                            <td><span class="@Display.AlertStatusClass(f.AlertStatus)">@Display.AlertStatusLabel(f.AlertStatus)</span></td>
                         </tr>
                     }
                     </tbody>

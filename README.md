@@ -88,6 +88,12 @@ Open ──► Investigating ──► Resolved
   └──────────┴───────────► WrittenOff
 ```
 
+### Fraud review (`PayFlowReconWeb/Services/FraudReview.cs`)
+
+`Open ──► Confirmed | FalsePositive`. The decision is final and stored on the alert: who decided, when and why. A CHECK constraint makes a decision without these impossible. The detail screen shows the card's whole transaction history, because context usually decides an alert: a burst of tiny night-time attempts looks very different from a lone small charge. One decision can cover every open alert on the same card.
+
+### Exception workflow, continued
+
 Every change needs the analyst's name and a note. Each change writes an audit row in the same transaction. A compare-and-set update (`WHERE ResolutionStatus = <status the analyst saw>`) rejects changes from a stale browser tab. A bulk change works the same way, item by item: for example, it can close all of one merchant's commission errors after a single claim to the bank.
 
 ## 4. How the Engine Is Tested
@@ -103,7 +109,7 @@ The data generator **plants** every difference and fraud pattern and records it 
 | Fraud alerts match the answer key | 29 planted · 0 missed · 0 false positives |
 | Pending transactions are not flagged | 1,767 pending · 0 flagged |
 | Late lines inside the grace day are matched | 20 / 20 |
-| Re-run is idempotent and keeps analysts' work | pass |
+| Re-run is idempotent and keeps analysts' work (exceptions and fraud decisions) | pass |
 | Log differences reconcile to the source tables (TRY, EUR) | pass |
 
 The generator also re-implements the fraud rules in Python and refuses to write data in which a rule fires on anything that was not planted.
@@ -149,13 +155,13 @@ database/
   05_engine_tests.sql      acceptance tests against qa.PlantedCases
   06_app_objects.sql       audit table + reporting views for the web app
 scripts/generate_data.py   synthetic data, planted cases, self-validation
-PayFlowReconWeb/           ASP.NET Core MVC: dashboard + exception management
+PayFlowReconWeb/           ASP.NET Core MVC: dashboard, exception management, fraud review
 docs/FRD.md                functional requirements, rules, acceptance criteria
 ```
 
 ## 8. Limitations & Next Steps
 
 - No authentication: the analyst types a name. A real deployment would use the signed-in user and roles, for example operations vs. risk.
-- Fraud alerts are listed but not yet reviewable (`Confirmed` / `FalsePositive`) in the UI.
+- Confirmed fraud is recorded but not yet acted on automatically. A next step would be blocking the card token for new authorisations, or exporting confirmed cases for chargeback handling.
 - Refunds, chargebacks and currency conversion are out of scope (FRD §2).
 - Statistical anomaly detection (Z-score / Isolation Forest) could replace the fixed `AMOUNT_SPIKE` threshold.

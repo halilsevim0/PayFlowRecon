@@ -118,7 +118,8 @@ GO
 CREATE OR ALTER VIEW dbo.vw_FraudAlertDetails
 AS
 SELECT  f.AlertId, f.RuleCode, f.RiskScore, f.Detail, f.AlertStatus, f.CreatedAt,
-        t.TransactionRef, t.TransactionDateTime, t.Amount, t.Currency, t.Channel, t.City, t.Status AS TransactionStatus,
+        f.ReviewNote, f.ReviewedBy, f.ReviewedAt,
+        t.TransactionId, t.TransactionRef, t.TransactionDateTime, t.Amount, t.Currency, t.Channel, t.City, t.Status AS TransactionStatus,
         t.CardBin + '******' + t.CardLast4 AS MaskedCard,
         m.MerchantCode, m.MerchantName
 FROM    dbo.FraudAlerts  AS f

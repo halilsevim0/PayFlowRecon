@@ -23,7 +23,7 @@ public class DashboardController : Controller
             Daily = (await _db.DailyReconSummary.AsNoTracking().ToListAsync(ct)).OrderBy(d => d.ReconDate).ToList(),
             TopMerchants = await _db.MerchantExposure.AsNoTracking()
                 .OrderByDescending(m => m.OpenAbsDifference).Take(10).ToListAsync(ct),
-            FraudAlerts = await _db.FraudAlerts.AsNoTracking()
+            FraudAlerts = await _db.FraudAlertDetails.AsNoTracking()
                 .OrderByDescending(f => f.RiskScore).ThenByDescending(f => f.TransactionDateTime).ToListAsync(ct),
             Pending = await _db.PendingSettlements.AsNoTracking().ToListAsync(ct),
         };

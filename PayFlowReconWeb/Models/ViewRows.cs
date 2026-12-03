@@ -70,6 +70,10 @@ public class FraudAlertRow
     public string? Detail { get; set; }
     public string AlertStatus { get; set; } = "";
     public DateTime CreatedAt { get; set; }
+    public string? ReviewNote { get; set; }
+    public string? ReviewedBy { get; set; }
+    public DateTime? ReviewedAt { get; set; }
+    public long TransactionId { get; set; }
     public string TransactionRef { get; set; } = "";
     public DateTime TransactionDateTime { get; set; }
     public decimal Amount { get; set; }

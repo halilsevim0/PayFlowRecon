@@ -64,6 +64,38 @@ public class ExceptionDetailViewModel
     public string? AnalystName { get; set; }
 }
 
+public class FraudListViewModel
+{
+    public string? Rule { get; set; }
+    public string? Status { get; set; }
+    public List<FraudAlertRow> Alerts { get; set; } = new();
+    public Dictionary<string, int> CountByStatus { get; set; } = new();
+}
+
+/// <summary>One row of a card's timeline on the alert detail screen.</summary>
+public record CardActivityRow(TransactionRow Transaction, string MerchantCode, string MerchantName,
+    IReadOnlyList<FraudAlertRow> Alerts, bool IsCurrent);
+
+public class FraudDetailViewModel
+{
+    public FraudAlertRow Alert { get; set; } = new();
+    public List<CardActivityRow> CardActivity { get; set; } = new();
+    public int CardTransactionCount { get; set; }
+    /// <summary>Open alerts on the same card, this one included. Lets the analyst decide on the whole card at once.</summary>
+    public int OpenAlertsOnCard { get; set; }
+    public string? AnalystName { get; set; }
+}
+
+/// <summary>Posted by the fraud review form.</summary>
+public class FraudDecisionInput
+{
+    public string Decision { get; set; } = "";
+    public string? Note { get; set; }
+    public string? Analyst { get; set; }
+    public bool WholeCard { get; set; }
+    public int ExpectedCount { get; set; } = 1;
+}
+
 /// <summary>Posted by the status-change form (single item or bulk).</summary>
 public class StatusChangeInput
 {

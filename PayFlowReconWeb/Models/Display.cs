@@ -53,6 +53,22 @@ public static class Display
         _ => "pf-status pf-good"
     };
 
+    public static string AlertStatusLabel(string s) => s switch
+    {
+        "Open" => "Open",
+        "Confirmed" => "Confirmed fraud",
+        "FalsePositive" => "False positive",
+        _ => s
+    };
+
+    /// <summary>Confirmed fraud is the serious outcome; a false positive is closed and harmless.</summary>
+    public static string AlertStatusClass(string s) => s switch
+    {
+        "Open" => "pf-status pf-warning",
+        "Confirmed" => "pf-status pf-critical",
+        _ => "pf-status pf-good"
+    };
+
     public static string ScoreClass(int score) => score >= 80 ? "pf-status pf-critical"
         : score >= 60 ? "pf-status pf-warning" : "pf-status pf-serious";
 }

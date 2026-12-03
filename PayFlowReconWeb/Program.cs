@@ -14,6 +14,7 @@ builder.Services.AddDbContext<PayFlowContext>(options => options.UseSqlServer(co
 
 // Scoped = one instance per HTTP request, sharing that request's DbContext (and its transaction).
 builder.Services.AddScoped<ExceptionWorkflow>();
+builder.Services.AddScoped<FraudReview>();
 
 var app = builder.Build();
 

@@ -156,6 +156,11 @@ UPDATE dbo.ReconciliationLogs
 SET    ResolutionStatus = 'Investigating', ResolutionNote = N'QA: analyst is working on this'
 WHERE  ReconLogId = @TouchedId;
 
+DECLARE @ReviewedAlertId BIGINT = (SELECT MIN(AlertId) FROM dbo.FraudAlerts);
+UPDATE dbo.FraudAlerts
+SET    AlertStatus = 'FalsePositive', ReviewNote = N'QA: reviewed before re-run', ReviewedBy = N'QA', ReviewedAt = SYSDATETIME()
+WHERE  AlertId = @ReviewedAlertId;
+
 EXEC dbo.usp_RunReconciliation @ReferenceDate = '2026-12-01';
 EXEC dbo.usp_RunFraudRules     @ReferenceDate = '2026-12-01';
 
@@ -169,8 +174,15 @@ INSERT #Results VALUES ('AC3 Re-run keeps analyst''s work',
                 WHERE ReconLogId = @TouchedId AND ResolutionStatus = 'Investigating'), 'PASS', 'FAIL'),
     CONCAT(N'ReconLogId ', @TouchedId, N' still Investigating'));
 
--- Put the test row back the way the engine left it.
+INSERT #Results VALUES ('AC3 Re-run keeps fraud review decision',
+    IIF(EXISTS (SELECT 1 FROM dbo.FraudAlerts
+                WHERE AlertId = @ReviewedAlertId AND AlertStatus = 'FalsePositive'), 'PASS', 'FAIL'),
+    CONCAT(N'AlertId ', @ReviewedAlertId, N' still FalsePositive'));
+
+-- Put the test rows back the way the engines left them.
 UPDATE dbo.ReconciliationLogs SET ResolutionStatus = 'Open', ResolutionNote = NULL WHERE ReconLogId = @TouchedId;
+UPDATE dbo.FraudAlerts SET AlertStatus = 'Open', ReviewNote = NULL, ReviewedBy = NULL, ReviewedAt = NULL
+WHERE  AlertId = @ReviewedAlertId;
 
 /* ---- Report ---------------------------------------------------------- */
 PRINT '';

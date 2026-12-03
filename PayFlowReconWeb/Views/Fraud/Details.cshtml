@@ -1,0 +1,110 @@
+@model FraudDetailViewModel
+@{
+    var a = Model.Alert;
+    ViewData["Title"] = $"{Display.RuleLabel(a.RuleCode)} · {a.TransactionRef}";
+    var isOpen = a.AlertStatus == AlertStatuses.Open;
+    var otherOpen = Model.OpenAlertsOnCard - (isOpen ? 1 : 0);
+}
+
+<a asp-action="Index" class="pf-muted">← Back to fraud review</a>
+<div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mt-1 mb-3">
+    <h1 class="h4 mb-0">@Display.RuleLabel(a.RuleCode) <span class="pf-mono fw-normal">@a.TransactionRef</span></h1>
+    <span class="@Display.AlertStatusClass(a.AlertStatus)">@Display.AlertStatusLabel(a.AlertStatus)</span>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-12 col-lg-5">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Alert</h2>
+            <dl class="pf-compare mb-0">
+                <dt>Why it fired</dt><dd>@a.Detail</dd>
+                <dt>Risk score</dt><dd><span class="@Display.ScoreClass(a.RiskScore)">@a.RiskScore / 100</span></dd>
+                <dt>Transaction</dt><dd>@a.TransactionDateTime.ToString("yyyy-MM-dd HH:mm:ss") · @Display.Money(a.Amount, a.Currency) · @a.TransactionStatus</dd>
+                <dt>Merchant · channel · city</dt><dd>@a.MerchantCode @a.MerchantName · @a.Channel · @a.City</dd>
+                <dt>Card</dt><dd class="pf-mono">@a.MaskedCard</dd>
+            </dl>
+        </div>
+    </div>
+    <div class="col-12 col-lg-7">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Decision</h2>
+            @if (!isOpen)
+            {
+                <dl class="pf-compare mb-0">
+                    <dt>Outcome</dt><dd><span class="@Display.AlertStatusClass(a.AlertStatus)">@Display.AlertStatusLabel(a.AlertStatus)</span></dd>
+                    <dt>Reviewed by</dt><dd>@a.ReviewedBy · @a.ReviewedAt?.ToString("yyyy-MM-dd HH:mm")</dd>
+                    <dt>Reason</dt><dd>@a.ReviewNote</dd>
+                </dl>
+                <p class="pf-muted mt-2 mb-0">Decisions are final.</p>
+            }
+            else
+            {
+                <form asp-action="Review" asp-route-id="@a.AlertId" method="post">
+                    <div class="mb-2">
+                        <span class="form-label small d-block mb-1">Decision</span>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="Decision" id="d-confirm" value="@AlertStatuses.Confirmed" required />
+                            <label class="form-check-label" for="d-confirm">Confirmed fraud</label>
+                        </div>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="Decision" id="d-fp" value="@AlertStatuses.FalsePositive" required />
+                            <label class="form-check-label" for="d-fp">False positive</label>
+                        </div>
+                    </div>
+                    @if (otherOpen > 0)
+                    {
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" name="WholeCard" id="wholeCard" value="true" />
+                            <label class="form-check-label" for="wholeCard">
+                                Apply to all @Model.OpenAlertsOnCard open alerts on this card (@otherOpen more besides this one)
+                            </label>
+                        </div>
+                    }
+                    <input type="hidden" name="ExpectedCount" value="@Model.OpenAlertsOnCard" />
+                    <div class="row g-2 mb-2">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label small mb-1" for="analyst">Your name</label>
+                            <input class="form-control form-control-sm" id="analyst" name="Analyst" value="@Model.AnalystName" required maxlength="100" />
+                        </div>
+                        <div class="col-12 col-md-8">
+                            <label class="form-label small mb-1" for="note">Reason <span class="pf-muted">(required, at least 10 characters)</span></label>
+                            <input class="form-control form-control-sm" id="note" name="Note" value="@TempData["Note"]" required minlength="10" maxlength="500" />
+                        </div>
+                    </div>
+                    <button class="btn btn-primary btn-sm" type="submit">Save decision</button>
+                </form>
+            }
+        </div>
+    </div>
+</div>
+
+<div class="pf-panel">
+    <h2 class="pf-panel-title">Card activity <span class="pf-count">every transaction on @a.MaskedCard, oldest first
+        @if (Model.CardTransactionCount > Model.CardActivity.Count) { <text>· first @Model.CardActivity.Count of @Model.CardTransactionCount</text> }</span></h2>
+    <p class="pf-panel-sub">The highlighted row is this alert's transaction. The context usually decides it: a burst of tiny night-time attempts, or a second city within the hour.</p>
+    <div class="table-responsive">
+        <table class="table table-sm pf-table">
+            <thead><tr><th>Time</th><th>Merchant</th><th>Channel · city</th><th class="text-end">Amount</th><th>Status</th><th>Alerts on this transaction</th></tr></thead>
+            <tbody>
+            @foreach (var row in Model.CardActivity)
+            {
+                var t = row.Transaction;
+                <tr class="@(row.IsCurrent ? "table-warning" : "")">
+                    <td class="text-nowrap">@t.TransactionDateTime.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                    <td>@row.MerchantCode <span class="pf-muted">@row.MerchantName</span></td>
+                    <td>@t.Channel · @t.City</td>
+                    <td class="text-end text-nowrap">@Display.Money(t.Amount, t.Currency)</td>
+                    <td>@t.Status</td>
+                    <td>
+                        @foreach (var al in row.Alerts)
+                        {
+                            <a asp-action="Details" asp-route-id="@al.AlertId" class="me-2 text-nowrap">@Display.RuleLabel(al.RuleCode)</a>
+                            <span class="@Display.AlertStatusClass(al.AlertStatus) me-2">@Display.AlertStatusLabel(al.AlertStatus)</span>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

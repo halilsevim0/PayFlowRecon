@@ -1,0 +1,75 @@
+@model FraudListViewModel
+@{
+    ViewData["Title"] = "Fraud review";
+    int CountOf(string s) => Model.CountByStatus.TryGetValue(s, out var n) ? n : 0;
+    string[] rules = { "CARD_TESTING", "IMPOSSIBLE_TRAVEL", "AMOUNT_SPIKE" };
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-baseline mb-3">
+    <h1 class="h3 mb-0">Fraud review</h1>
+    <span class="pf-muted">Confirm each alert as fraud or dismiss it as a false positive. Highest risk first.</span>
+</div>
+
+@* Status tabs with counts, then the rule filter: one row of controls above the list *@
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <ul class="nav nav-pills">
+        @foreach (var s in AlertStatuses.All)
+        {
+            <li class="nav-item">
+                <a class="nav-link py-1 @(Model.Status == s ? "active" : "")" asp-action="Index" asp-route-status="@s" asp-route-rule="@Model.Rule">
+                    @Display.AlertStatusLabel(s) <span class="badge text-bg-light ms-1">@CountOf(s)</span>
+                </a>
+            </li>
+        }
+        <li class="nav-item">
+            <a class="nav-link py-1 @(string.IsNullOrEmpty(Model.Status) ? "active" : "")" asp-action="Index" asp-route-status="" asp-route-rule="@Model.Rule">All</a>
+        </li>
+    </ul>
+    <form method="get" class="d-flex gap-2 align-items-center">
+        <input type="hidden" name="status" value="@Model.Status" />
+        <label class="small" for="rule">Rule</label>
+        <select class="form-select form-select-sm" id="rule" name="rule" onchange="this.form.submit()">
+            <option value="">All rules</option>
+            @foreach (var r in rules)
+            {
+                <option value="@r" selected="@(Model.Rule == r)">@Display.RuleLabel(r)</option>
+            }
+        </select>
+        <noscript><button class="btn btn-sm btn-primary" type="submit">Filter</button></noscript>
+    </form>
+</div>
+
+<div class="pf-panel">
+    <h2 class="pf-panel-title">@Model.Alerts.Count alerts</h2>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover pf-table">
+            <thead><tr><th>Score</th><th>Rule</th><th>Time</th><th>Card</th><th>Merchant</th><th class="text-end">Amount</th><th>Txn status</th><th>Why</th><th>Review</th></tr></thead>
+            <tbody>
+            @foreach (var a in Model.Alerts)
+            {
+                <tr>
+                    <td><span class="@Display.ScoreClass(a.RiskScore)">@a.RiskScore</span></td>
+                    <td><a asp-action="Details" asp-route-id="@a.AlertId">@Display.RuleLabel(a.RuleCode)</a></td>
+                    <td class="text-nowrap">@a.TransactionDateTime.ToString("dd MMM HH:mm")</td>
+                    <td class="pf-mono">@a.MaskedCard</td>
+                    <td>@a.MerchantCode <span class="pf-muted">@a.MerchantName</span></td>
+                    <td class="text-end text-nowrap">@Display.Money(a.Amount, a.Currency)</td>
+                    <td>@a.TransactionStatus</td>
+                    <td class="pf-muted">@a.Detail</td>
+                    <td class="text-nowrap">
+                        <span class="@Display.AlertStatusClass(a.AlertStatus)">@Display.AlertStatusLabel(a.AlertStatus)</span>
+                        @if (a.ReviewedBy is not null)
+                        {
+                            <div class="pf-muted">@a.ReviewedBy</div>
+                        }
+                    </td>
+                </tr>
+            }
+            @if (!Model.Alerts.Any())
+            {
+                <tr><td colspan="9" class="text-center pf-muted py-4">No alerts in this view.</td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

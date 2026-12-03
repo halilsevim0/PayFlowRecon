@@ -10,7 +10,6 @@ namespace PayFlowReconWeb.Controllers;
 public class ExceptionsController : Controller
 {
     private const int PageSize = 50;
-    private const string AnalystCookie = "pf_analyst";
 
     private readonly PayFlowContext _db;
     private readonly ExceptionWorkflow _workflow;
@@ -65,7 +64,7 @@ public class ExceptionsController : Controller
                 .Select(e => e.MerchantCode!).Distinct().OrderBy(c => c).ToListAsync(ct),
             BulkTargets = filter.PinsSingleStatus ? ExceptionWorkflow.NextStatuses(filter.Resolution!) : Array.Empty<string>(),
         };
-        ViewBag.Analyst = Request.Cookies[AnalystCookie];
+        ViewBag.Analyst = AnalystCookie.Read(Request);
         return View(model);
     }
 
@@ -109,7 +108,7 @@ public class ExceptionsController : Controller
                 .Where(a => a.ReconLogId == id).OrderBy(a => a.ChangedAt).ThenBy(a => a.AuditId).ToListAsync(ct),
             NextStatuses = item.MatchStatus == MatchStatuses.Matched
                 ? Array.Empty<string>() : ExceptionWorkflow.NextStatuses(item.ResolutionStatus),
-            AnalystName = Request.Cookies[AnalystCookie],
+            AnalystName = AnalystCookie.Read(Request),
         };
         if (item.MerchantCode is not null)
         {
@@ -133,14 +132,7 @@ public class ExceptionsController : Controller
     private void Report(WorkflowResult result, string? analyst)
     {
         TempData[result.Success ? "Message" : "Error"] = result.Message;
-        if (result.Success && !string.IsNullOrWhiteSpace(analyst))
-        {
-            // Convenience only, not authentication: remembers the name typed last time.
-            Response.Cookies.Append(AnalystCookie, analyst.Trim(), new CookieOptions
-            {
-                HttpOnly = true, SameSite = SameSiteMode.Lax, MaxAge = TimeSpan.FromDays(30)
-            });
-        }
+        if (result.Success) AnalystCookie.Remember(Response, analyst);
     }
 
     private static object RouteOf(ExceptionFilter f) =>

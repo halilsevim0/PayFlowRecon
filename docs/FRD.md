@@ -202,12 +202,17 @@ Phase 3 is tested by comparing the engine's output with `qa.PlantedCases`: every
 | Audit trail | New table `dbo.ReconciliationAudit` records one row per change (old → new status, note, who, when). It is written in the same transaction as the status change. |
 | Concurrent edits | Compare-and-set: the `UPDATE` repeats the status the analyst saw. If someone changed the item meanwhile, nothing is saved. |
 | Bulk change | All items matching the current filter can be moved at once, e.g. one merchant's commission errors after a single claim to the bank. The analyst confirms the count, and the change is refused if the count has changed since. |
+| Fraud review | `/Fraud`: a queue with tabs per status and a rule filter. The detail screen shows the card's full transaction history. Decisions are `Open → Confirmed \| FalsePositive` and are final. `ReviewNote`, `ReviewedBy` and `ReviewedAt` on `FraudAlerts` are enforced by `CK_FraudAlerts_ReviewedHasAudit`. One decision can cover all open alerts on the card, with the same confirmed-count and compare-and-set protection. Re-running the fraud rules never changes a decision (tested in `05_engine_tests.sql`). |
 
 Verified in the browser on the seed data:
 - A bulk move of M0080's 935 items to Investigating.
 - A single item through Open → Investigating → Resolved, with its audit trail shown.
 - Three changes refused: a note that was too short, an illegal Open → Resolved move, and a save from a stale form.
 - A re-run from the dashboard that kept all analyst work.
+- Fraud review:
+  - All 4 alerts on a card-testing card confirmed with one decision.
+  - One impossible-travel alert marked as a false positive.
+  - Two decisions refused: an invalid decision value, and a repeat from a stale form.
 
 ## 9. Acceptance Criteria
 

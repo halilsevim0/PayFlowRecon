@@ -4,8 +4,8 @@
 |---|---|
 | **Product** | PayFlow Recon — Payment Reconciliation & Fraud Detection Engine |
 | **Client (fictional)** | PayFlow Ödeme Hizmetleri A.Ş. (payment service provider for ~200 merchants) |
-| **Version** | 0.2 (Phase 2: synthetic data & answer key) |
-| **Status** | Draft. Schema and test data implemented, engine not yet built |
+| **Version** | 0.3 (Phase 3: reconciliation engine & fraud rules) |
+| **Status** | Engine implemented and passing all acceptance tests. UI (Phase 4) not yet built |
 | **Related** | [`database/01_create_tables.sql`](../database/01_create_tables.sql) |
 
 ---
@@ -198,6 +198,25 @@ Phase 3 is tested by comparing the engine's output with `qa.PlantedCases`: every
 | AC4 | For a day, the sum of `DifferenceAmount` over all statuses except `DUPLICATE_CHARGE` equals total bank net minus total expected net, per currency. (`DUPLICATE_CHARGE` is a cardholder-side amount, not a bank difference.) |
 | AC5 | No table contains a full card number. |
 | AC6 | An exception cannot be closed without a resolver and a timestamp (enforced by the database). |
+
+### 9.1 Implementation and test results (Phase 3)
+
+| Script | Contents |
+|---|---|
+| `database/03_recon_engine.sql` | `dbo.usp_RunReconciliation @ReferenceDate`: R1–R6 as set-based inserts into a findings table, then synced into `ReconciliationLogs`. It deletes stale rows that are still `Open` and inserts new findings; rows an analyst has touched are never changed. |
+| `database/04_fraud_rules.sql` | `dbo.usp_RunFraudRules @ReferenceDate`: the three rules in §6. It inserts only alerts that do not exist yet. |
+| `database/05_engine_tests.sql` | Clears the result tables, runs both procedures, and checks AC1–AC4 against `qa.PlantedCases` using `EXCEPT` in both directions. It also checks that every bank line has exactly one result. It raises an error if any test fails. |
+
+Result on the seed data (reference date 2026-12-01): **all tests pass.**
+- 1,010 of 1,010 planted reconciliation exceptions found, with no unplanted ones.
+- 29 of 29 planted fraud alerts found, with no unplanted ones.
+- None of the 1,767 pending transactions was flagged.
+- A re-run adds no rows and keeps an `Investigating` row unchanged.
+- The differences reconcile to the source tables in both TRY and EUR.
+
+The full run takes under 20 seconds on SQL Server Express.
+
+AC5 holds by design: the schema has no column that can hold a full card number. AC6 is enforced by `CK_ReconLogs_ClosedHasAudit` and was tested in Phase 1.
 
 ## 10. Open Questions
 

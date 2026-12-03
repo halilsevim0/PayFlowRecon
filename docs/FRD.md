@@ -4,8 +4,8 @@
 |---|---|
 | **Product** | PayFlow Recon — Payment Reconciliation & Fraud Detection Engine |
 | **Client (fictional)** | PayFlow Ödeme Hizmetleri A.Ş. (payment service provider for ~200 merchants) |
-| **Version** | 0.1 (Phase 1: data model & business rules) |
-| **Status** | Draft. Schema implemented, engine not yet built |
+| **Version** | 0.2 (Phase 2: synthetic data & answer key) |
+| **Status** | Draft. Schema and test data implemented, engine not yet built |
 | **Related** | [`database/01_create_tables.sql`](../database/01_create_tables.sql) |
 
 ---
@@ -100,12 +100,15 @@ A file line that breaks its own arithmetic is treated as a corrupt file and reje
 - **Matching key:** `Transactions.TransactionRef = BankSettlements.TransactionRef`.
 - **Expected commission:** `ROUND(Amount × Merchants.CommissionRate, 2)`.
 - **Tolerance:** 0.01 in the transaction's currency. Differences within this tolerance count as rounding, not mismatches.
-- **Settlement window:** a transaction made on day D is expected in a bank file dated no later than D + `SettlementDelayDays` + 1 grace day.
+- **Bank files available:** files dated up to the day before the reference date (`'2026-11-30'`). Today's file has not arrived yet.
+- **Settlement window:** a transaction made on day D is expected in a bank file dated no later than D + `SettlementDelayDays` + 1 grace day. The window is **closed** when that date is before the reference date (`D + SettlementDelayDays + 1 < '2026-12-01'`).
 - Only transactions with `Status = 'Approved'` are expected in the bank file. Declined transactions move no money.
 
 ### 5.2 Match statuses
 
-Rules are evaluated in the order below. Each transaction and each bank line receives exactly one status. One exception: a transaction whose second bank line is a `DUPLICATE_SETTLEMENT` also keeps its own result for the first line.
+R1–R5 compare our records with the bank file, in the order below. Each bank line receives exactly one of these statuses, and so does each approved transaction whose window is closed. A transaction whose reference was settled twice therefore has two rows: the result for its first line and a `DUPLICATE_SETTLEMENT` for the extra one.
+
+R6 is a separate, cardholder-side check on our own data. It runs independently of R1–R5, so a duplicate charge that the bank settled correctly has both a `MATCHED` row and a `DUPLICATE_CHARGE` row.
 
 | # | Status | Condition | Sides | Business meaning |
 |---|---|---|---|---|
@@ -148,30 +151,37 @@ Each rule is a separate, explainable SQL query. A transaction can trigger severa
 
 | Code | Rule | Threshold (v1) | Score | Why it matters |
 |---|---|---|---|---|
-| `CARD_TESTING` | Same `CardToken`: **3 or more** attempts (Approved or Declined) with Amount < **10 TRY** between **00:00 and 05:59**, within **30 minutes** | as stated | 80 | Fraudsters test stolen card numbers with tiny night-time charges before a large purchase. |
-| `IMPOSSIBLE_TRAVEL` | Same `CardToken`: two Approved transactions in **different cities** less than **60 minutes** apart | as stated | 70 | A physical card cannot be in Istanbul and Izmir within the hour. The card is cloned or the details are stolen. |
-| `AMOUNT_SPIKE` | Approved amount > **5 ×** the merchant's average Approved amount in the same currency over the previous 30 days, where the merchant has at least 30 such transactions | as stated | 50 | Unusually large tickets are where stolen cards are monetised. The minimum sample avoids false alarms for new merchants. |
+| `CARD_TESTING` | A *qualifying attempt* is any attempt (Approved or Declined) in TRY with Amount < **10** made between **00:00 and 05:59**. An attempt is flagged when it is at least the **3rd** qualifying attempt on the same `CardToken` within the **30 minutes** up to and including it. | as stated | 80 | Fraudsters test stolen card numbers with tiny night-time charges before a large purchase. Flagging from the 3rd attempt is how a real-time rule would fire. |
+| `IMPOSSIBLE_TRAVEL` | An Approved transaction is flagged when the same `CardToken` had an Approved transaction in a **different city** less than **60 minutes** earlier. The later transaction gets the alert. | as stated | 70 | A physical card cannot be in Istanbul and Izmir within the hour. The card is cloned or the details are stolen. |
+| `AMOUNT_SPIKE` | Approved amount > **5 ×** the merchant's average Approved amount in the same currency over the 30 days before it (the transaction itself excluded), when that average is based on at least **30** transactions | as stated | 50 | Unusually large tickets are where stolen cards are monetised. The minimum sample avoids false alarms for new merchants. |
 
 Thresholds are fixed in v1 and are documented here so that every alert can be explained to a merchant or an auditor. Making them configurable, and replacing `AMOUNT_SPIKE` with a Z-score, are post-v1 options.
 
 ## 7. Synthetic Data Plan (Phase 2)
 
-`scripts/generate_data.py` will produce a reproducible data set (fixed random seed) for 1–30 November 2026, with planted cases whose counts are known in advance:
+`scripts/generate_data.py` (standard library only, seed 2026) writes `database/02_seed_data.sql`: 200 merchants, 49,541 transactions (1–30 November 2026) and 46,185 bank lines. The SQL file is generated, so it is not committed. Run the script to recreate it.
 
-| Planted case | Purpose |
-|---|---|
-| A merchant whose bank commission is applied at a higher rate than its contract | R3 commission mismatch |
-| A small number of short gross amounts | R3 gross mismatch |
-| Approved transactions missing from the bank file | R4 |
-| Bank lines with unknown references, plus one for a Declined transaction | R5 |
-| Bank lines repeated in a later file | R1 |
-| Double charges a few seconds apart | R6 |
-| Night-time micro-transaction bursts on a few cards | `CARD_TESTING` |
-| The same card used in two distant cities within an hour | `IMPOSSIBLE_TRAVEL` |
-| A few transactions far above their merchant's average | `AMOUNT_SPIKE` |
-| Transactions from the last day, still inside the settlement window | Must **not** become exceptions |
+Every planted case is recorded in **`qa.PlantedCases`**, the answer key. It lives in a separate `qa` schema so test data never mixes with business tables. Its `ExpectedResult` column holds the `MatchStatus` or `RuleCode` the engine must produce.
 
-Because the planted counts are known, Phase 3 can be tested by comparing what the engine finds with what was planted.
+| Planted case | Expected result | Count |
+|---|---|---:|
+| `COMMISSION_OVERCHARGE`: from the 15 Nov file onward the bank applies 1.99% to merchant M0080 instead of the contracted 1.79% | `AMOUNT_MISMATCH` | 935 |
+| `GROSS_SHORT`: bank gross lower than our amount | `AMOUNT_MISMATCH` | 15 |
+| `CURRENCY_MISMATCH`: EUR transaction reported as TRY | `AMOUNT_MISMATCH` | 3 |
+| `MISSING_IN_BANK`: approved, window closed, no bank line | `MISSING_IN_BANK` | 25 |
+| `UNKNOWN_REFERENCE`: bank line with a reference we never issued | `MISSING_IN_SYSTEM` | 8 |
+| `DECLINED_BUT_SETTLED`: bank paid a transaction we declined | `MISSING_IN_SYSTEM` | 2 |
+| `DUPLICATE_SETTLEMENT`: line repeated in a later file | `DUPLICATE_SETTLEMENT` | 10 |
+| `DUPLICATE_CHARGE`: same charge repeated 5–90 s later | `DUPLICATE_CHARGE` | 12 |
+| `CARD_TESTING`: 4 stolen cards, night bursts of 4–6 micro attempts (3rd attempt onward) | `CARD_TESTING` | 15 |
+| `IMPOSSIBLE_TRAVEL`: second purchase in another city 15–50 min later | `IMPOSSIBLE_TRAVEL` | 6 |
+| `AMOUNT_SPIKE`: 9–12 × the typical ticket at the 8 busiest merchants | `AMOUNT_SPIKE` | 8 |
+| `LATE_WITHIN_GRACE` (negative test): line arrived one day late, inside the grace day | `MATCHED` | 20 |
+| `PENDING_SETTLEMENT` (negative test): window still open on the reference date | `NO_LOG_ROW` | 1,767 |
+
+The normal data is built so that no rule fires by accident: normal amounts are at least 20, normal cards only transact in their home city, and normal amounts are capped at 3 × the merchant's typical ticket. The script then re-implements the fraud rules and R6 in Python and stops with an error if any of them fires on a transaction that was not planted.
+
+Phase 3 is tested by comparing the engine's output with `qa.PlantedCases`: every exception the engine raises must appear in the key, and every key row must be found.
 
 ## 8. Outputs (Phase 4)
 

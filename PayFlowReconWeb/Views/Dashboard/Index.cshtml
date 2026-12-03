@@ -1,0 +1,207 @@
+@model DashboardViewModel
+@{
+    ViewData["Title"] = "End-of-day dashboard";
+    var dailyJudged = Model.Daily.Where(d => d.JudgedTransactions > 0).ToList();
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-0">End-of-day reconciliation</h1>
+        <div class="pf-muted">PayFlow Ödeme Hizmetleri A.Ş. · transactions 1–30 Nov 2026 · bank files up to 30 Nov 2026</div>
+    </div>
+    <form asp-action="Run" method="post">
+        <button type="submit" class="btn btn-outline-primary btn-sm">Run reconciliation &amp; fraud rules</button>
+    </form>
+</div>
+
+@* ---------------- KPI cards ---------------- *@
+<div class="row g-3 mb-4">
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="pf-kpi h-100">
+            <div class="pf-kpi-label">Match rate</div>
+            <div class="pf-kpi-value">@Display.Pct(Model.MatchRatePercent)</div>
+            <div class="pf-kpi-sub">of @Display.Count(Model.JudgedTransactions) approved transactions with a closed window or a bank line</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="pf-kpi h-100">
+            <div class="pf-kpi-label">Open exceptions</div>
+            <div class="pf-kpi-value">@Display.Count(Model.OpenExceptions)</div>
+            <div class="pf-kpi-sub">Absolute cash impact @Display.Money(Model.OpenAbsDifferenceTry) · net @Display.Signed(Model.OpenNetDifferenceTry)</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="pf-kpi h-100">
+            <div class="pf-kpi-label">Awaiting settlement</div>
+            <div class="pf-kpi-value">@Display.Count(Model.PendingCount)</div>
+            <div class="pf-kpi-sub">@Display.Money(Model.PendingGrossTry) gross, still inside the T+1 window. Not exceptions.</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="pf-kpi h-100">
+            <div class="pf-kpi-label">Open fraud alerts</div>
+            <div class="pf-kpi-value">@Model.OpenFraudAlerts <span class="pf-kpi-unit">on @Model.FraudCards cards</span></div>
+            <div class="pf-kpi-sub">@Display.Money(Model.FraudAmountAtRiskTry) in approved transactions at risk</div>
+        </div>
+    </div>
+</div>
+
+@* ---------------- Charts ---------------- *@
+<div class="row g-3 mb-4">
+    <div class="col-12 col-xl-6">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Open exceptions by type: absolute cash impact (TRY)</h2>
+            <p class="pf-panel-sub">Absolute value, because over- and under-payments would cancel out in a plain sum. Hover for counts and net effect.</p>
+            <div class="pf-chart"><canvas id="typeChart" role="img" aria-label="Absolute cash impact of open exceptions by type. The table below lists the same numbers."></canvas></div>
+        </div>
+    </div>
+    <div class="col-12 col-xl-6">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Daily match rate (%)</h2>
+            <p class="pf-panel-sub">By transaction date. Axis starts at 90%. Days with no judged transactions yet (end of month) are left out.</p>
+            <div class="pf-chart"><canvas id="dailyChart" role="img" aria-label="Daily match rate by transaction date."></canvas></div>
+        </div>
+    </div>
+</div>
+
+@* ---------------- Exceptions by type (also the chart's table view) ---------------- *@
+<div class="pf-panel mb-4">
+    <h2 class="pf-panel-title">Open exceptions by type <span class="pf-count">worst cash impact first</span></h2>
+    <div class="table-responsive">
+        <table class="table table-sm pf-table">
+            <thead><tr><th>Type</th><th class="text-end">Items</th><th class="text-end">Net effect (TRY)</th><th class="text-end">Absolute impact (TRY)</th><th>Action</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var t in Model.OpenByType)
+            {
+                <tr>
+                    <td>@Display.MatchLabel(t.MatchStatus)</td>
+                    <td class="text-end">@Display.Count(t.Items)</td>
+                    <td class="text-end @(t.NetDifference < 0 ? "pf-neg" : "")">@Display.Signed(t.NetDifference, null)</td>
+                    <td class="text-end">@Display.Money(t.AbsDifference, null)</td>
+                    <td class="pf-muted">@Display.MatchAction(t.MatchStatus)</td>
+                    <td class="text-end"><a asp-controller="Exceptions" asp-action="Index" asp-route-matchStatus="@t.MatchStatus">Open queue →</a></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <p class="pf-muted mt-2 mb-0">Net effect: positive = the bank paid more than expected (we owe it back), negative = the merchant received less than expected.</p>
+</div>
+
+<div class="row g-3 mb-4">
+    @* ---------------- Merchants ---------------- *@
+    <div class="col-12 col-xl-5">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Merchants with the most open exposure <span class="pf-count">top 10</span></h2>
+            <div class="table-responsive">
+                <table class="table table-sm pf-table">
+                    <thead><tr><th>Merchant</th><th class="text-end">Items</th><th class="text-end">Absolute impact</th><th>Main issue</th></tr></thead>
+                    <tbody>
+                    @foreach (var m in Model.TopMerchants)
+                    {
+                        <tr>
+                            <td><a asp-controller="Exceptions" asp-action="Index" asp-route-merchant="@m.MerchantCode">@m.MerchantCode</a> <span class="pf-muted">@m.MerchantName</span></td>
+                            <td class="text-end">@Display.Count(m.OpenItems)</td>
+                            <td class="text-end">@Display.Money(m.OpenAbsDifference, m.Currency)</td>
+                            <td class="pf-muted">@(m.MainIssue is null ? "" : Display.MatchLabel(m.MainIssue))</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    @* ---------------- Fraud ---------------- *@
+    <div class="col-12 col-xl-7">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Fraud alerts <span class="pf-count">@Model.FraudAlerts.Count · highest risk first</span></h2>
+            <div class="table-responsive pf-scroll">
+                <table class="table table-sm pf-table">
+                    <thead><tr><th>Score</th><th>Rule</th><th>Time</th><th>Card</th><th>Merchant</th><th class="text-end">Amount</th><th>Txn status</th><th>Why</th></tr></thead>
+                    <tbody>
+                    @foreach (var f in Model.FraudAlerts)
+                    {
+                        <tr>
+                            <td><span class="@Display.ScoreClass(f.RiskScore)">@f.RiskScore</span></td>
+                            <td>@Display.RuleLabel(f.RuleCode)</td>
+                            <td class="text-nowrap">@f.TransactionDateTime.ToString("dd MMM HH:mm")</td>
+                            <td class="pf-mono">@f.MaskedCard</td>
+                            <td>@f.MerchantCode</td>
+                            <td class="text-end text-nowrap">@Display.Money(f.Amount, f.Currency)</td>
+                            <td>@f.TransactionStatus</td>
+                            <td class="pf-muted">@f.Detail</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+    <script>
+        const css = getComputedStyle(document.documentElement);
+        const token = n => css.getPropertyValue(n).trim();
+        const series = token('--pf-series-1'), grid = token('--pf-grid'), ink2 = token('--pf-text-secondary');
+        const fmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        Chart.defaults.color = ink2;
+        Chart.defaults.font.size = 12;
+
+        // ---- Chart 1: one series, horizontal bars (long category names read better sideways) ----
+        const types = @Json.Serialize(Model.OpenByType.Select(t => new {
+            label = Display.MatchLabel(t.MatchStatus), items = t.Items, net = t.NetDifference, abs = t.AbsDifference }));
+        new Chart(document.getElementById('typeChart'), {
+            type: 'bar',
+            data: {
+                labels: types.map(t => t.label),
+                datasets: [{ data: types.map(t => t.abs), backgroundColor: series,
+                             borderRadius: 4, borderSkipped: 'start', barPercentage: 0.6 }]
+            },
+            options: {
+                indexAxis: 'y', maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },           // single series: the title names it
+                    tooltip: { callbacks: { label: c => {
+                        const t = types[c.dataIndex];
+                        return [`Absolute: ${fmt.format(t.abs)} TRY`, `Net: ${t.net > 0 ? '+' : ''}${fmt.format(t.net)} TRY`, `${t.items} items`];
+                    } } }
+                },
+                scales: {
+                    x: { beginAtZero: true, grid: { color: grid }, border: { display: false },
+                         ticks: { callback: v => new Intl.NumberFormat('en-US', { notation: 'compact' }).format(v) } },
+                    y: { grid: { display: false }, border: { display: false } }
+                }
+            }
+        });
+
+        // ---- Chart 2: one series, line over time ----
+        const days = @Json.Serialize(dailyJudged.Select(d => new {
+            day = d.ReconDate.ToString("dd MMM"), rate = d.MatchRatePercent, judged = d.JudgedTransactions, exceptions = d.Exceptions }));
+        new Chart(document.getElementById('dailyChart'), {
+            type: 'line',
+            data: {
+                labels: days.map(d => d.day),
+                datasets: [{ data: days.map(d => d.rate), borderColor: series, backgroundColor: series,
+                             borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0 }]
+            },
+            options: {
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },   // crosshair-style hover anywhere on the day
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: c => {
+                        const d = days[c.dataIndex];
+                        return [`Match rate: ${d.rate}%`, `${d.judged} judged · ${d.exceptions} exceptions`];
+                    } } }
+                },
+                scales: {
+                    y: { min: 90, max: 100, grid: { color: grid }, border: { display: false }, ticks: { callback: v => v + '%' } },
+                    x: { grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 10 } }
+                }
+            }
+        });
+    </script>
+}

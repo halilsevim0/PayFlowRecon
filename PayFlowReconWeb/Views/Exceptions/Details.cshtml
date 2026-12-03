@@ -1,0 +1,137 @@
+@model ExceptionDetailViewModel
+@{
+    var e = Model.Item;
+    var t = Model.Transaction;
+    var b = Model.BankLine;
+    ViewData["Title"] = $"{Display.MatchLabel(e.MatchStatus)} · {e.TransactionRef}";
+    decimal? expectedCommission = t is not null && Model.ContractRate is decimal r
+        ? Math.Round(t.Amount * r, 2, MidpointRounding.AwayFromZero) : null;
+    // Highlight a value on the bank side when it differs from ours.
+    string Diff(bool differs) => differs ? "pf-diff" : "";
+}
+
+<a asp-action="Index" class="pf-muted">← Back to the queue</a>
+<div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mt-1 mb-3">
+    <h1 class="h4 mb-0">@Display.MatchLabel(e.MatchStatus) <span class="pf-mono fw-normal">@e.TransactionRef</span></h1>
+    <span class="@Display.ResolutionClass(e.ResolutionStatus)">@Display.ResolutionLabel(e.ResolutionStatus)</span>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-12 col-lg-4">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Finding</h2>
+            <dl class="pf-compare mb-0">
+                <dt>What the engine found</dt><dd>@e.Detail</dd>
+                <dt>Suggested action</dt><dd>@Display.MatchAction(e.MatchStatus)</dd>
+                <dt>Merchant</dt><dd>@e.MerchantCode @e.MerchantName</dd>
+                <dt>Expected net (our side)</dt><dd>@Display.Money(e.ExpectedAmount, e.Currency)</dd>
+                <dt>Actual net (bank)</dt><dd>@Display.Money(e.ActualAmount, e.Currency)</dd>
+                <dt>Difference</dt><dd class="fw-semibold @(e.DifferenceAmount < 0 ? "pf-neg" : "")">@Display.Signed(e.DifferenceAmount, e.Currency)</dd>
+                <dt>Business date</dt><dd>@e.ReconDate.ToString("yyyy-MM-dd")</dd>
+            </dl>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-lg-4">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Our record</h2>
+            @if (t is null)
+            {
+                <p class="pf-muted mb-0">No transaction with this reference exists in our system.</p>
+            }
+            else
+            {
+                <dl class="pf-compare mb-0">
+                    <dt>Transaction ref</dt><dd class="pf-mono">@t.TransactionRef</dd>
+                    <dt>Time</dt><dd>@t.TransactionDateTime.ToString("yyyy-MM-dd HH:mm:ss")</dd>
+                    <dt>Amount</dt><dd>@Display.Money(t.Amount, t.Currency)</dd>
+                    <dt>Contract commission</dt><dd>@Display.Money(expectedCommission, t.Currency) <span class="pf-muted">(@Display.Pct(Model.ContractRate * 100))</span></dd>
+                    <dt>Status · channel</dt><dd>@t.Status · @t.Channel · @t.City</dd>
+                    <dt>Card</dt><dd class="pf-mono">@(t.CardBin)******@(t.CardLast4)</dd>
+                </dl>
+            }
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-lg-4">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Bank settlement line</h2>
+            @if (b is null)
+            {
+                <p class="pf-muted mb-0">No bank line is linked to this finding.</p>
+            }
+            else
+            {
+                <dl class="pf-compare mb-0">
+                    <dt>Bank reference · file date</dt><dd class="pf-mono">@b.BankReference · @b.SettlementFileDate.ToString("yyyy-MM-dd")</dd>
+                    <dt>Gross</dt><dd><span class="@Diff(t is not null && b.GrossAmount != t.Amount)">@Display.Money(b.GrossAmount, b.Currency)</span></dd>
+                    <dt>Commission</dt><dd><span class="@Diff(expectedCommission is not null && b.CommissionAmount != expectedCommission)">@Display.Money(b.CommissionAmount, b.Currency)</span></dd>
+                    <dt>Net paid</dt><dd>@Display.Money(b.NetAmount, b.Currency)</dd>
+                    <dt>Currency</dt><dd><span class="@Diff(t is not null && b.Currency != t.Currency)">@b.Currency</span></dd>
+                    <dt>Value date</dt><dd>@b.ValueDate.ToString("yyyy-MM-dd")</dd>
+                </dl>
+            }
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-12 col-lg-5">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Change status</h2>
+            @if (!Model.NextStatuses.Any())
+            {
+                <p class="pf-muted mb-0">This item is closed (@Display.ResolutionLabel(e.ResolutionStatus)). Closed items cannot be reopened.</p>
+            }
+            else
+            {
+                <form asp-action="Change" asp-route-id="@e.ReconLogId" method="post">
+                    @* The status the analyst is looking at. If someone else changes it first, the save is refused. *@
+                    <input type="hidden" name="CurrentStatus" value="@e.ResolutionStatus" />
+                    <div class="mb-2">
+                        <span class="form-label small d-block mb-1">Move to</span>
+                        @foreach (var s in Model.NextStatuses)
+                        {
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="radio" name="NewStatus" id="to-@s" value="@s" required checked="@(s == Model.NextStatuses[0])" />
+                                <label class="form-check-label" for="to-@s">@Display.ResolutionLabel(s)</label>
+                            </div>
+                        }
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small mb-1" for="analyst">Your name</label>
+                        <input class="form-control form-control-sm" id="analyst" name="Analyst" value="@Model.AnalystName" required maxlength="100" />
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small mb-1" for="note">Note <span class="pf-muted">(required, at least 10 characters)</span></label>
+                        <textarea class="form-control form-control-sm" id="note" name="Note" rows="3" required minlength="10" maxlength="500">@TempData["Note"]</textarea>
+                    </div>
+                    <button class="btn btn-primary btn-sm" type="submit">Save</button>
+                </form>
+            }
+        </div>
+    </div>
+    <div class="col-12 col-lg-7">
+        <div class="pf-panel h-100">
+            <h2 class="pf-panel-title">Audit trail <span class="pf-count">every status change, oldest first</span></h2>
+            <table class="table table-sm pf-table">
+                <thead><tr><th>When</th><th>Who</th><th>Change</th><th>Note</th></tr></thead>
+                <tbody>
+                    <tr>
+                        <td class="text-nowrap">@e.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+                        <td>SYSTEM</td>
+                        <td>Created as @Display.ResolutionLabel(e.MatchStatus == MatchStatuses.Matched ? "Resolved" : "Open")</td>
+                        <td class="pf-muted">Reconciliation engine</td>
+                    </tr>
+                    @foreach (var a in Model.History)
+                    {
+                        <tr>
+                            <td class="text-nowrap">@a.ChangedAt.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td>@a.ChangedBy</td>
+                            <td class="text-nowrap">@Display.ResolutionLabel(a.OldStatus) → @Display.ResolutionLabel(a.NewStatus)</td>
+                            <td>@a.Note</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

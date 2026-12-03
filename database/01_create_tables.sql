@@ -25,6 +25,8 @@ SET QUOTED_IDENTIFIER ON;
 GO
 
 -- Drop in reverse FK order so the script can be re-run safely.
+-- (ReconciliationAudit is created by 06_app_objects.sql but references ReconciliationLogs.)
+DROP TABLE IF EXISTS dbo.ReconciliationAudit;
 DROP TABLE IF EXISTS dbo.FraudAlerts;
 DROP TABLE IF EXISTS dbo.ReconciliationLogs;
 DROP TABLE IF EXISTS dbo.BankSettlements;

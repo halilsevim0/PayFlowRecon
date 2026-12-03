@@ -4,9 +4,9 @@
 |---|---|
 | **Product** | PayFlow Recon — Payment Reconciliation & Fraud Detection Engine |
 | **Client (fictional)** | PayFlow Ödeme Hizmetleri A.Ş. (payment service provider for ~200 merchants) |
-| **Version** | 0.3 (Phase 3: reconciliation engine & fraud rules) |
-| **Status** | Engine implemented and passing all acceptance tests. UI (Phase 4) not yet built |
-| **Related** | [`database/01_create_tables.sql`](../database/01_create_tables.sql) |
+| **Version** | 1.0 |
+| **Status** | Implemented (v1 scope): engine, tests, dashboard and exception management |
+| **Related** | [README](../README.md) · [`database/01_create_tables.sql`](../database/01_create_tables.sql) |
 
 ---
 
@@ -187,6 +187,27 @@ Phase 3 is tested by comparing the engine's output with `qa.PlantedCases`: every
 
 - **End-of-day dashboard:** match rate (% of approved transactions `MATCHED`), open exceptions by status, net difference amount per currency, top merchants by exception value, fraud alerts by rule.
 - **Exception Management:** filterable list of open items. Each row can be moved to Investigating / Resolved / WrittenOff with a mandatory note.
+
+### 8.1 Implementation (Phase 4)
+
+`PayFlowReconWeb` (ASP.NET Core MVC, .NET 8, EF Core 8, database-first) reads the reporting views in `database/06_app_objects.sql`. Its only writes are status changes.
+
+| Requirement | How it is met |
+|---|---|
+| Match rate | Total `MATCHED` ÷ total judged (`MATCHED` + `AMOUNT_MISMATCH` + `MISSING_IN_BANK`), from `vw_DailyReconSummary`. It is not an average of the daily rates, which would give every day the same weight regardless of volume. |
+| Cash impact | Each exception type shows both the net and the **absolute** difference. In a plain sum, over- and under-payments would cancel out. |
+| Pending vs exception | The dashboard shows transactions still inside their window as "awaiting settlement", separately from exceptions (AC2). |
+| Run the engine | A dashboard button runs both procedures with a parameterised `EXEC`. |
+| Lifecycle rules (§5.4) | All in `Services/ExceptionWorkflow.cs`: allowed transitions, required analyst name and a note of at least 10 characters. Closed items are final. |
+| Audit trail | New table `dbo.ReconciliationAudit` records one row per change (old → new status, note, who, when). It is written in the same transaction as the status change. |
+| Concurrent edits | Compare-and-set: the `UPDATE` repeats the status the analyst saw. If someone changed the item meanwhile, nothing is saved. |
+| Bulk change | All items matching the current filter can be moved at once, e.g. one merchant's commission errors after a single claim to the bank. The analyst confirms the count, and the change is refused if the count has changed since. |
+
+Verified in the browser on the seed data:
+- A bulk move of M0080's 935 items to Investigating.
+- A single item through Open → Investigating → Resolved, with its audit trail shown.
+- Three changes refused: a note that was too short, an illegal Open → Resolved move, and a save from a stale form.
+- A re-run from the dashboard that kept all analyst work.
 
 ## 9. Acceptance Criteria
 

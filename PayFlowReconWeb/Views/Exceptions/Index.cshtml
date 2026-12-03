@@ -1,0 +1,144 @@
+@model ExceptionListViewModel
+@{
+    ViewData["Title"] = "Exception management";
+    var f = Model.Filter;
+    Dictionary<string, string> RouteFor(int page) => new()
+    {
+        ["matchStatus"] = f.MatchStatus ?? "", ["resolution"] = f.Resolution ?? "",
+        ["merchant"] = f.Merchant ?? "", ["search"] = f.Search ?? "", ["page"] = page.ToString()
+    };
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-baseline mb-3">
+    <h1 class="h3 mb-0">Exception management</h1>
+    <span class="pf-muted">Work queue of reconciliation differences, biggest cash impact first</span>
+</div>
+
+@* ---------------- Filters: one row, plain GET so every view has a shareable URL ---------------- *@
+<form method="get" class="pf-panel mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-12 col-md-3">
+            <label class="form-label small mb-1" for="matchStatus">Type</label>
+            <select class="form-select form-select-sm" id="matchStatus" name="matchStatus">
+                <option value="">All types</option>
+                @foreach (var s in MatchStatuses.Exceptions)
+                {
+                    <option value="@s" selected="@(f.MatchStatus == s)">@Display.MatchLabel(s)</option>
+                }
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small mb-1" for="resolution">Status</label>
+            <select class="form-select form-select-sm" id="resolution" name="resolution">
+                <option value="@ExceptionFilter.ActiveStatuses" selected="@(f.Resolution == ExceptionFilter.ActiveStatuses)">Open + Investigating</option>
+                @foreach (var s in ResolutionStatuses.All)
+                {
+                    <option value="@s" selected="@(f.Resolution == s)">@Display.ResolutionLabel(s)</option>
+                }
+                <option value="" selected="@(string.IsNullOrEmpty(f.Resolution))">All statuses</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small mb-1" for="merchant">Merchant</label>
+            <select class="form-select form-select-sm" id="merchant" name="merchant">
+                <option value="">All merchants</option>
+                @foreach (var m in Model.MerchantCodes)
+                {
+                    <option value="@m" selected="@(f.Merchant == m)">@m</option>
+                }
+            </select>
+        </div>
+        <div class="col-12 col-md-3">
+            <label class="form-label small mb-1" for="search">Transaction or bank reference</label>
+            <input class="form-control form-control-sm pf-mono" id="search" name="search" value="@f.Search" placeholder="PF261107… or BNK261108…" />
+        </div>
+        <div class="col-12 col-md-2 d-flex gap-2">
+            <button class="btn btn-primary btn-sm flex-grow-1" type="submit">Filter</button>
+            <a class="btn btn-outline-secondary btn-sm" asp-action="Index">Reset</a>
+        </div>
+    </div>
+</form>
+
+@* ---------------- Bulk action ---------------- *@
+@if (Model.BulkTargets.Any() && Model.TotalCount > 0)
+{
+    <details class="pf-panel mb-3">
+        <summary class="pf-panel-title" style="cursor:pointer">Change all @Display.Count(Model.TotalCount) filtered items at once</summary>
+        <p class="pf-panel-sub mt-2">
+            Use this when one action settles many items, e.g. a single claim to the bank for a merchant's commission errors.
+            Every item gets its own audit record. If the list changes before you submit, nothing is saved.
+        </p>
+        <form asp-action="Bulk" method="post" class="row g-2 align-items-end">
+            <input type="hidden" name="MatchStatus" value="@f.MatchStatus" />
+            <input type="hidden" name="Resolution" value="@f.Resolution" />
+            <input type="hidden" name="Merchant" value="@f.Merchant" />
+            <input type="hidden" name="Search" value="@f.Search" />
+            <input type="hidden" name="ExpectedCount" value="@Model.TotalCount" />
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="bulkNew">Move to</label>
+                <select class="form-select form-select-sm" id="bulkNew" name="NewStatus">
+                    @foreach (var s in Model.BulkTargets)
+                    {
+                        <option value="@s">@Display.ResolutionLabel(s)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="bulkAnalyst">Your name</label>
+                <input class="form-control form-control-sm" id="bulkAnalyst" name="Analyst" value="@ViewBag.Analyst" required maxlength="100" />
+            </div>
+            <div class="col-12 col-md-6">
+                <label class="form-label small mb-1" for="bulkNote">Note (required, recorded on every item)</label>
+                <input class="form-control form-control-sm" id="bulkNote" name="Note" required minlength="10" maxlength="500" />
+            </div>
+            <div class="col-12 col-md-2">
+                <button class="btn btn-warning btn-sm w-100" type="submit"
+                        onclick="return confirm('Change @Model.TotalCount item(s)?')">Apply to @Display.Count(Model.TotalCount)</button>
+            </div>
+        </form>
+    </details>
+}
+else if (Model.TotalCount > 0)
+{
+    <p class="pf-muted mb-2">To change many items at once, set Status to a single value (Open or Investigating).</p>
+}
+
+@* ---------------- List ---------------- *@
+<div class="pf-panel">
+    <h2 class="pf-panel-title">@Display.Count(Model.TotalCount) items
+        <span class="pf-count">net effect @Display.Signed(Model.TotalNetDifference, null) · page @f.Page of @Model.PageCount</span></h2>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover pf-table">
+            <thead><tr><th>Date</th><th>Type</th><th>Merchant</th><th>Transaction ref</th><th class="text-end">Expected</th><th class="text-end">Actual</th><th class="text-end">Difference</th><th>Detail</th><th>Status</th></tr></thead>
+            <tbody>
+            @foreach (var e in Model.Items)
+            {
+                <tr>
+                    <td class="text-nowrap">@e.ReconDate.ToString("dd MMM")</td>
+                    <td class="text-nowrap">@Display.MatchLabel(e.MatchStatus)</td>
+                    <td>@e.MerchantCode</td>
+                    <td class="pf-mono"><a asp-action="Details" asp-route-id="@e.ReconLogId">@e.TransactionRef</a></td>
+                    <td class="text-end">@Display.Money(e.ExpectedAmount, null)</td>
+                    <td class="text-end">@Display.Money(e.ActualAmount, null)</td>
+                    <td class="text-end text-nowrap @(e.DifferenceAmount < 0 ? "pf-neg" : "")">@Display.Signed(e.DifferenceAmount, e.Currency)</td>
+                    <td class="pf-muted">@e.Detail</td>
+                    <td><span class="@Display.ResolutionClass(e.ResolutionStatus)">@Display.ResolutionLabel(e.ResolutionStatus)</span></td>
+                </tr>
+            }
+            @if (!Model.Items.Any())
+            {
+                <tr><td colspan="9" class="text-center pf-muted py-4">No items match this filter.</td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+
+    @if (Model.PageCount > 1)
+    {
+        <nav class="d-flex justify-content-between align-items-center mt-2" aria-label="Pages">
+            <a class="btn btn-outline-secondary btn-sm @(f.Page <= 1 ? "disabled" : "")" asp-action="Index" asp-all-route-data="RouteFor(f.Page - 1)">← Previous</a>
+            <span class="pf-muted">Page @f.Page of @Model.PageCount</span>
+            <a class="btn btn-outline-secondary btn-sm @(f.Page >= Model.PageCount ? "disabled" : "")" asp-action="Index" asp-all-route-data="RouteFor(f.Page + 1)">Next →</a>
+        </nav>
+    }
+</div>

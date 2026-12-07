@@ -8,6 +8,21 @@ PayFlow Recon compares a payment company's own card-transaction records with the
 >
 > All data is synthetic. No real card numbers exist anywhere in the project.
 
+![End-of-day dashboard: match rate, open exceptions by cash impact, daily match rate, merchants and fraud alerts](docs/screenshots/dashboard.png)
+
+<details>
+<summary><b>More screens</b>: exception queue, exception detail, fraud review</summary>
+
+**Exception management.** Filterable queue with bulk status changes.
+![Exception queue](docs/screenshots/exceptions.png)
+
+**Exception detail.** Our record and the bank line side by side, the differing fields highlighted, with the audit trail.
+![Exception detail](docs/screenshots/exception-detail.png)
+
+**Fraud review.** The alert with the card's full activity: here a burst of tiny night-time attempts (card testing).
+![Fraud detail](docs/screenshots/fraud-detail.png)
+</details>
+
 ---
 
 ## 1. Business Problem

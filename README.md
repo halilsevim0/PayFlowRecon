@@ -2,9 +2,9 @@
 
 PayFlow Recon compares a payment company's own card-transaction records with the bank's end-of-day settlement file. It classifies every difference, flags suspicious card activity with explainable rules, and gives the operations team a work queue to resolve each exception with a full audit trail.
 
-> **Stack:** MS SQL Server · T-SQL stored procedures & views · ASP.NET Core MVC (.NET 8) · EF Core 8 · Chart.js · Python (synthetic data)
+> **Stack:** MS SQL Server · T-SQL stored procedures & views · ASP.NET Core MVC (.NET 8) · EF Core 8 · Chart.js · Power BI (DAX) · Python (synthetic data)
 >
-> **Docs:** [Functional Requirements (FRD)](docs/FRD.md)
+> **Docs:** [Functional Requirements (FRD)](docs/FRD.md) · [Power BI report](powerbi/PayFlowRecon.pbix)
 >
 > All data is synthetic. No real card numbers exist anywhere in the project.
 
@@ -139,6 +139,16 @@ These figures were measured by the engine on the generated data set (49,541 tran
 - **12 cardholders were charged twice** (24,563.12 TRY to refund).
 - **Fraud:** 4 cards hit by night-time card testing (15 alerts), 6 impossible-travel cases and 8 amount spikes. About **104,700 TRY** of approved transactions carry an open alert.
 
+### Power BI report
+
+![Power BI report: match rate by day, differences by merchant and type, fraud alerts by rule](docs/screenshots/powerbi.png)
+
+[`powerbi/PayFlowRecon.pbix`](powerbi/PayFlowRecon.pbix) shows the November findings on one page, with a sector slicer. It opens without SQL Server and refreshes from the workbook in this repository ([`PayFlowRecon_PowerBI_Veri.xlsx`](powerbi/PayFlowRecon_PowerBI_Veri.xlsx)).
+
+- **Two views of the same differences:** one merchant causes 935 of the 1,010 differences, but they are worth only 635.63 TRY. The 25 payments missing at the bank are worth 31,450.01 TRY. Counting items and adding up money give different priorities.
+- **`Fark Tutari TL`** adds absolute differences in TRY, so that over- and underpayments don't cancel out. The three EUR differences are counted but not added.
+- **Data:** the workbook was produced by applying the same rules in Python to the seed data. The number of findings per type and the amounts match the engine's results above.
+
 ## 6. How to Run
 
 **Prerequisites:** SQL Server (Express is fine), .NET 8 runtime + SDK, Python 3.10+.
@@ -171,6 +181,7 @@ database/
   06_app_objects.sql       audit table + reporting views for the web app
 scripts/generate_data.py   synthetic data, planted cases, self-validation
 PayFlowReconWeb/           ASP.NET Core MVC: dashboard, exception management, fraud review
+powerbi/                   Power BI report and its data file
 docs/FRD.md                functional requirements, rules, acceptance criteria
 ```
 
